@@ -359,9 +359,10 @@ def cmd_demo(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     labels = out.with_suffix(".labels.csv")
     write_video(str(out), str(labels))
-    cfg = Config(camera=str(out), tv_corners=TV_CORNERS)
-    cfg.save(args.config)
-    print(f"Wrote {out}, {labels} and {args.config}.\nTry: admuter evaluate {out} --config {args.config}")
+    # Keep the demo's settings separate so it never replaces your real camera setup.
+    demo_cfg = out.with_suffix(".config.json")
+    Config(camera=str(out), tv_corners=TV_CORNERS).save(demo_cfg)
+    print(f"Wrote {out}, {labels} and {demo_cfg}.\nTry: admuter --config {demo_cfg} evaluate {out} --preview")
 
 
 def main(argv=None) -> None:
