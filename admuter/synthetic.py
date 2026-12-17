@@ -15,7 +15,7 @@ import numpy as np
 SHOW, AD = "show", "ad"
 
 DEFAULT_TIMELINE = [
-    # (label, seconds, black frames before this segment)
+    # (label, seconds, black frames before this segment[, logo shown during show])
     (SHOW, 60, False),
     (AD, 40, True),
     (SHOW, 60, True),
@@ -24,6 +24,10 @@ DEFAULT_TIMELINE = [
 ]
 
 TV_CORNERS = [[170, 95], [800, 120], [790, 470], [180, 440]]
+# A wide-lens camera on top of the TV, looking down at the screen: the top
+# edge is close and wide, the bottom far and narrow, and the lens bends lines.
+TOP_CORNERS = [[60, 40], [900, 40], [690, 470], [270, 470]]
+BARREL_K = 0.35
 CAM_SIZE = (960, 540)
 W, H = 640, 360
 
@@ -71,18 +75,60 @@ def _draw_ad_text(img: np.ndarray) -> None:
     cv2.putText(img, "CALL NOW", (20, 340), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
 
 
+def _barrel_maps(k: float = BARREL_K):
+    w, h = CAM_SIZE
+    c = np.array([w / 2, h / 2])
+    R = np.hypot(w / 2, h / 2)
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float64)
+    dx, dy = xs - c[0], ys - c[1]
+    f = 1 + k * (dx * dx + dy * dy) / (R * R)
+    return (c[0] + dx * f).astype(np.float32), (c[1] + dy * f).astype(np.float32)
+
+
+def _barrel_point(q, k: float = BARREL_K):
+    """Where an undistorted point lands after the barrel distortion."""
+    w, h = CAM_SIZE
+    c = np.array([w / 2, h / 2])
+    R = np.hypot(w / 2, h / 2)
+    q = np.asarray(q, np.float64)
+    p = q.copy()
+    for _ in range(50):
+        r2 = np.sum((p - c) ** 2) / (R * R)
+        p = c + (q - c) / (1 + k * r2)
+    return p
+
+
+def top_view_calibration():
+    """The 4 corners and 4 edge midpoints of the TV as the top camera sees
+    them: what a user would click in `admuter calibrate`."""
+    tl, tr, br, bl = (np.array(p, np.float64) for p in TOP_CORNERS)
+    src = np.float32([[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]])
+    M = cv2.getPerspectiveTransform(src, np.float32(TOP_CORNERS))
+
+    def proj(x, y):
+        v = M @ np.array([x, y, 1.0])
+        return _barrel_point(v[:2] / v[2])
+
+    corners = [proj(0, 0), proj(W - 1, 0), proj(W - 1, H - 1), proj(0, H - 1)]
+    mids = [proj(W / 2, 0), proj(W - 1, H / 2), proj(W / 2, H - 1), proj(0, H / 2)]
+    return [p.tolist() for p in corners], [p.tolist() for p in mids]
+
+
 def generate(
-    timeline=DEFAULT_TIMELINE, fps: float = 10.0, seed: int = 1
+    timeline=DEFAULT_TIMELINE, fps: float = 10.0, seed: int = 1, view: str = "front"
 ) -> Iterator[tuple[float, np.ndarray, str]]:
-    """Yield (t, camera_frame_bgr, true_label)."""
+    """Yield (t, camera_frame_bgr, true_label). view: "front" (TV seen at an
+    angle) or "top" (wide-lens camera on top of the TV)."""
     rng = np.random.default_rng(seed)
     cv2.setRNGSeed(seed)
-    dst = np.float32(TV_CORNERS)
+    dst = np.float32(TOP_CORNERS if view == "top" else TV_CORNERS)
+    barrel = _barrel_maps() if view == "top" else None
     src = np.float32([[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]])
     M = cv2.getPerspectiveTransform(src, dst)
     dt = 1.0 / fps
     t = 0.0
-    for label, seconds, black_before in timeline:
+    for label, seconds, black_before, *rest in timeline:
+        has_logo = rest[0] if rest else True
         scene, next_cut = None, 0.0
         seg_t = 0.0
         black_s = 0.5 if black_before else 0.0
@@ -98,13 +144,15 @@ def generate(
                     if label == AD and rng.random() < 0.3:
                         static_text_until = seg_t + 5.0
                 tv = scene.render(dt)
-                if label == SHOW:
+                if label == SHOW and has_logo:
                     _draw_logo(tv)
                 elif seg_t < static_text_until:
                     _draw_ad_text(tv)
             # Camera view: TV at an angle in a dim room, with shake, flicker, noise.
             shake = np.float32([[1, 0, rng.normal(0, 0.6)], [0, 1, rng.normal(0, 0.6)]])
             cam = cv2.warpPerspective(tv, M, CAM_SIZE, borderValue=(30, 28, 25))
+            if barrel is not None:
+                cam = cv2.remap(cam, barrel[0], barrel[1], cv2.INTER_LINEAR, borderValue=(30, 28, 25))
             cam = cv2.warpAffine(cam, shake, CAM_SIZE, borderMode=cv2.BORDER_REPLICATE)
             gain = 1.0 + 0.05 * np.sin(t * 7.0)
             noise = np.empty(cam.shape, np.int16)

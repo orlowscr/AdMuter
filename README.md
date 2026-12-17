@@ -21,7 +21,11 @@ frame whether the logo is still there.
 - Logo back for 2 seconds: **show**.
 - No channel setup needed: the logo is learned in the first ~8 seconds, and a
   new logo is picked up after a channel change (~20-30 seconds).
-- It never mutes before it has learned a logo.
+- Score bugs, tickers and logos centered on the top or bottom edge work too.
+- No logo at all: it falls back to the rhythm of black frames between ads
+  (ads are 15/30/45/60 s long). Slower: mutes after the first ad.
+- Safety net: if the logo is gone for over 5.5 minutes, it assumes the
+  program has none, unmutes, and switches to the black-frame rhythm.
 
 All the timings and thresholds are in `config.json` under `detector`.
 
@@ -46,7 +50,9 @@ breaks and scores the detector on it.
 ## Use it on your TV
 
 1. **Calibrate.** Put the webcam where it sees the whole TV, then run
-   `admuter calibrate` and click the four corners of the picture.
+   `admuter calibrate` and click the four corners of the picture. With a
+   wide-angle camera on top of the TV (the edges look curved), also click the
+   middle of the top, right, bottom and left edges before pressing Enter.
    Use `--camera 1` (or 2...) if your TV camera isn't the first one, for
    example a phone connected with a webcam app.
 2. **Watch it live.** `admuter run` shows the flattened picture, the learned

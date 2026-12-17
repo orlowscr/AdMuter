@@ -49,6 +49,27 @@ class DetectorConfig:
     # Seconds of learning before the first decision.
     warmup_s: float = 8.0
 
+    # Also look for overlays along the top and bottom edges (score bugs,
+    # tickers, centered logos), not just the corners.
+    search_edges: bool = True
+    edge_band_width: float = 0.5
+    edge_band_height: float = 0.18
+
+    # Safety net: ad breaks are rarely over 5 minutes. If the logo has been
+    # gone this long, assume the program just doesn't have one: forget it,
+    # unmute, and fall back to the black-frame rhythm below.
+    max_break_s: float = 330.0
+
+    # Fallback when no logo or overlay is found: ads are 15, 30, 45 or 60
+    # seconds long with a short black frame between them, so black frames
+    # that land on that rhythm mean an ad break.
+    fallback_black_rhythm: bool = True
+    rhythm_slot_s: float = 15.0
+    rhythm_tolerance_s: float = 1.5
+    rhythm_max_gap_s: float = 62.0
+    # With no black frame on the rhythm for this long, the show is back.
+    rhythm_show_after_s: float = 35.0
+
 
 @dataclass
 class ControlsConfig:
@@ -71,6 +92,9 @@ class Config:
     # TV corners in camera pixels: top-left, top-right, bottom-right, bottom-left.
     # None means "use the whole camera frame".
     tv_corners: list[list[float]] | None = None
+    # Optional middle of each TV edge (top, right, bottom, left) for wide or
+    # fisheye lenses whose image bends the screen's edges.
+    tv_edge_midpoints: list[list[float]] | None = None
     # Optional manual logo box in work coordinates [x, y, w, h].
     logo_box: list[int] | None = None
     detector: DetectorConfig = field(default_factory=DetectorConfig)
