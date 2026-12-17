@@ -52,12 +52,14 @@ def cmd_calibrate(args) -> None:
     if not ok:
         sys.exit("Could not read from the camera.")
 
-    names = ["top-left", "top-right", "bottom-right", "bottom-left"]
+    names = ["top-left", "top-right", "bottom-right", "bottom-left",
+             "middle of the top edge", "middle of the right edge",
+             "middle of the bottom edge", "middle of the left edge"]
     points: list[list[float]] = []
     win = "Click the TV corners (r = restart, Enter = done, Esc = cancel)"
 
     def on_mouse(event, x, y, *_):
-        if event == cv2.EVENT_LBUTTONDOWN and len(points) < 4:
+        if event == cv2.EVENT_LBUTTONDOWN and len(points) < 8:
             points.append([float(x), float(y)])
 
     cv2.namedWindow(win)
@@ -65,12 +67,15 @@ def cmd_calibrate(args) -> None:
     while True:
         view = frame.copy()
         for i, p in enumerate(points):
-            cv2.circle(view, (int(p[0]), int(p[1])), 6, (0, 255, 255), -1)
-            if i:
+            cv2.circle(view, (int(p[0]), int(p[1])), 6, (0, 255, 255) if i < 4 else (255, 200, 0), -1)
+            if 0 < i < 4:
                 cv2.line(view, tuple(map(int, points[i - 1])), tuple(map(int, p)), (0, 255, 255), 2)
-        if len(points) == 4:
+        if len(points) >= 4:
             cv2.line(view, tuple(map(int, points[3])), tuple(map(int, points[0])), (0, 255, 255), 2)
+        if len(points) == 8:
             msg = "Press Enter to save, r to redo"
+        elif len(points) >= 4:
+            msg = f"Enter to save, or for a curved picture click the {names[len(points)]}"
         else:
             msg = f"Click the {names[len(points)]} corner of the picture"
         cv2.putText(view, msg, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
@@ -81,11 +86,12 @@ def cmd_calibrate(args) -> None:
             sys.exit("Cancelled.")
         if key == ord("r"):
             points.clear()
-        if key in (13, 10) and len(points) == 4:
+        if key in (13, 10) and len(points) in (4, 8):
             break
     cv2.destroyAllWindows()
 
-    cfg.tv_corners = points
+    cfg.tv_corners = points[:4]
+    cfg.tv_edge_midpoints = points[4:] if len(points) == 8 else None
     det = AdDetector(cfg)
     cv2.imshow("Flattened TV picture (any key to close)", det.rectify(frame))
     cv2.waitKey(0)

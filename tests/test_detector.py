@@ -68,3 +68,20 @@ def test_config_round_trip(tmp_path):
     cfg.save(path)
     loaded = Config.load(path)
     assert loaded == cfg
+
+
+def test_top_mounted_wide_lens_camera():
+    from admuter.synthetic import top_view_calibration
+
+    corners, mids = top_view_calibration()
+    det = AdDetector(Config(tv_corners=corners, tv_edge_midpoints=mids))
+    decisions, labels, last = [], [], None
+    for t, frame, label in generate(seed=4, view="top"):
+        decisions.append((t, det.process(t, frame).state))
+        if label != last:
+            labels.append((t, label))
+            last = label
+    report = evaluate(decisions, labels)
+    assert report.breaks_detected == 2
+    assert report.false_mutes == []
+    assert max(report.mute_delays_s) < 6.0
