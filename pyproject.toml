@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "admuter"
+version = "0.1.0"
+description = "Watch your TV with a webcam, detect commercials, mute the TV and play Spotify."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "opencv-python>=4.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+admuter = "admuter.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["admuter*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
