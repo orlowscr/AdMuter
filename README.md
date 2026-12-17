@@ -37,7 +37,7 @@ pip install -e .[dev]
 
 ```
 admuter demo
-admuter evaluate recordings/demo.mp4 --preview
+admuter --config recordings/demo.config.json evaluate recordings/demo.mp4 --preview
 ```
 
 This makes a synthetic four-minute "TV through a webcam" video with two ad
@@ -47,6 +47,8 @@ breaks and scores the detector on it.
 
 1. **Calibrate.** Put the webcam where it sees the whole TV, then run
    `admuter calibrate` and click the four corners of the picture.
+   Use `--camera 1` (or 2...) if your TV camera isn't the first one, for
+   example a phone connected with a webcam app.
 2. **Watch it live.** `admuter run` shows the flattened picture, the learned
    logo (highlighted) and the current decision. Show/ad changes print in the
    terminal.
