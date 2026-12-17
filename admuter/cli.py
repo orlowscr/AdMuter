@@ -6,12 +6,19 @@
     admuter run         watch live (or a file) and print show/ad decisions
     admuter evaluate    score the detector against your labels
     admuter demo        make a synthetic test video with labels
+
+    admuter tv-find         find Roku TVs on your network
+    admuter tv-test         press mute on the TV twice to check it works
+    admuter ir-learn        record your remote's mute button (Raspberry Pi)
+    admuter spotify-login   sign in to Spotify
+    admuter spotify-devices list the devices Spotify can play on
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import logging
 import sys
 import time
 from pathlib import Path
@@ -211,7 +218,8 @@ def _overlay(det: AdDetector, d) -> np.ndarray:
     return view
 
 
-def _run(source: str, cfg: Config, preview: bool, log_path: str | None, fps: float, quiet: bool = False):
+def _run(source: str, cfg: Config, preview: bool, log_path: str | None, fps: float, quiet: bool = False,
+         muter=None):
     det = AdDetector(cfg)
     decisions = []
     log = None
@@ -228,6 +236,8 @@ def _run(source: str, cfg: Config, preview: bool, log_path: str | None, fps: flo
                 w.writerow([f"{t:.2f}", d.state, "" if d.score is None else f"{d.score:.3f}", int(d.black), d.corner])
             if d.changed and not quiet:
                 print(f"[{int(t) // 60:02d}:{t % 60:05.2f}] {d.state.upper():7s} ({d.reason})", flush=True)
+            if d.changed and muter is not None:
+                muter.on_state(d.state)
             if preview:
                 cv2.imshow("Ad Muter (q to quit)", _overlay(det, d))
                 if cv2.waitKey(1) & 0xFF == ord("q"):
@@ -235,6 +245,8 @@ def _run(source: str, cfg: Config, preview: bool, log_path: str | None, fps: flo
     except KeyboardInterrupt:
         pass
     finally:
+        if muter is not None:
+            muter.shutdown()
         if log:
             log.close()
         if preview:
@@ -242,10 +254,92 @@ def _run(source: str, cfg: Config, preview: bool, log_path: str | None, fps: flo
     return decisions
 
 
+def _make_muter(cfg: Config):
+    from .controls.spotify import Spotify
+    from .controls.tv import make_tv
+    from .muter import Muter
+
+    c = cfg.controls
+    tv = make_tv(c)
+    music = None
+    if c.spotify_client_id:
+        music = Spotify(c.spotify_client_id, c.spotify_token_file, c.spotify_device, c.spotify_playlist)
+    else:
+        print("Spotify isn't set up, so ads will only mute the TV.")
+    return Muter(tv, music)
+
+
 def cmd_run(args) -> None:
     cfg = _load_config(args.config)
     source = args.source if args.source is not None else cfg.camera
-    _run(source, cfg, not args.no_preview, args.log, args.fps)
+    muter = _make_muter(cfg) if args.act else None
+    if not args.act:
+        print("Watching only. Add --act to mute the TV and play music during ads.")
+    _run(source, cfg, not args.no_preview, args.log, args.fps, muter=muter)
+
+
+# -- controls setup --------------------------------------------------------------
+def cmd_tv_find(args) -> None:
+    from .controls.tv import RokuTV, discover_roku
+
+    urls = discover_roku()
+    if not urls:
+        print("No Roku TVs found. Check the PC and TV are on the same network.")
+        return
+    for url in urls:
+        info = RokuTV(url).device_info()
+        import re
+
+        name = re.search(r"<user-device-name>(.*?)<", info) or re.search(r"<model-name>(.*?)<", info)
+        print(f"{url}  {name.group(1) if name else ''}")
+    host = urls[0].split("//")[1].split(":")[0]
+    print(f"\nTo use the first one, set controls.tv_method to \"roku\" and controls.roku_host to \"{host}\".")
+
+
+def cmd_tv_test(args) -> None:
+    from .controls.tv import make_tv
+
+    cfg = _load_config(args.config)
+    tv = make_tv(cfg.controls)
+    print("Pressing mute...")
+    tv.press_mute()
+    time.sleep(3)
+    print("Pressing mute again to unmute...")
+    tv.press_mute()
+    print("Done. Did the TV mute for 3 seconds?")
+
+
+def cmd_ir_learn(args) -> None:
+    from .controls.tv import learn_ir
+
+    cfg = _load_config(args.config)
+    out = cfg.controls.ir_code_file
+    print(f"Point your TV remote at the IR receiver and press MUTE once (listening on {args.receiver})...")
+    learn_ir(args.receiver, out)
+    print(f"Saved the mute button to {out}. Set controls.tv_method to \"ir\" and run `admuter tv-test`.")
+
+
+def cmd_spotify_login(args) -> None:
+    from .controls.spotify import login
+
+    cfg = _load_config(args.config)
+    if not cfg.controls.spotify_client_id:
+        sys.exit("Set controls.spotify_client_id in your config first (see README).")
+    login(cfg.controls.spotify_client_id, cfg.controls.spotify_token_file, open_browser=not args.no_browser)
+
+
+def cmd_spotify_devices(args) -> None:
+    from .controls.spotify import Spotify
+
+    cfg = _load_config(args.config)
+    c = cfg.controls
+    sp = Spotify(c.spotify_client_id, c.spotify_token_file)
+    devices = sp.devices()
+    if not devices:
+        print("No devices. Open Spotify on the device you want to use, then try again.")
+    for d in devices:
+        print(f"{'*' if d.get('is_active') else ' '} {d['name']}  ({d['type']})")
+    print("\nSet controls.spotify_device to the name (or part of it) of the one to use.")
 
 
 def cmd_evaluate(args) -> None:
@@ -299,6 +393,7 @@ def main(argv=None) -> None:
     s.add_argument("--fps", type=float, default=10.0)
     s.add_argument("--log", help="write per-frame decisions to this CSV")
     s.add_argument("--no-preview", action="store_true")
+    s.add_argument("--act", action="store_true", help="actually mute the TV and play music")
     s.set_defaults(func=cmd_run)
 
     s = sub.add_parser("evaluate", help="score the detector on a labelled recording")
@@ -314,7 +409,21 @@ def main(argv=None) -> None:
     s.add_argument("--out", default="recordings/demo.mp4")
     s.set_defaults(func=cmd_demo)
 
+    s = sub.add_parser("tv-find", help="find Roku TVs on your network")
+    s.set_defaults(func=cmd_tv_find)
+    s = sub.add_parser("tv-test", help="press mute twice to check TV control")
+    s.set_defaults(func=cmd_tv_test)
+    s = sub.add_parser("ir-learn", help="record your remote's mute button (Pi with IR receiver)")
+    s.add_argument("--receiver", default="/dev/lirc1", help="IR receiver device (default /dev/lirc1)")
+    s.set_defaults(func=cmd_ir_learn)
+    s = sub.add_parser("spotify-login", help="sign in to Spotify")
+    s.add_argument("--no-browser", action="store_true")
+    s.set_defaults(func=cmd_spotify_login)
+    s = sub.add_parser("spotify-devices", help="list devices Spotify can play on")
+    s.set_defaults(func=cmd_spotify_devices)
+
     args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     args.func(args)
 
 

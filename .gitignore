@@ -6,3 +6,4 @@ recordings/
 config.json
 *.mp4
 *.avi
+.spotify_token.json

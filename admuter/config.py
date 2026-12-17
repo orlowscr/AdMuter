@@ -51,6 +51,21 @@ class DetectorConfig:
 
 
 @dataclass
+class ControlsConfig:
+    # How to mute the TV: "roku" (Wi-Fi, for testing), "ir" (IR blaster), or "none".
+    tv_method: str = "none"
+    roku_host: str | None = None  # IP of the Roku TV; found automatically if empty
+    ir_device: str = "/dev/lirc0"  # IR transmitter on the Pi
+    ir_code_file: str = "ir/mute.txt"  # recorded mute button, see `admuter ir-learn`
+
+    # Spotify. client_id comes from your app at developer.spotify.com.
+    spotify_client_id: str | None = None
+    spotify_device: str | None = None  # device name to play on (part of the name is fine)
+    spotify_playlist: str | None = None  # spotify:playlist:... ; empty = resume what was playing
+    spotify_token_file: str = ".spotify_token.json"
+
+
+@dataclass
 class Config:
     camera: str = "0"  # camera index or video file path
     # TV corners in camera pixels: top-left, top-right, bottom-right, bottom-left.
@@ -59,12 +74,14 @@ class Config:
     # Optional manual logo box in work coordinates [x, y, w, h].
     logo_box: list[int] | None = None
     detector: DetectorConfig = field(default_factory=DetectorConfig)
+    controls: ControlsConfig = field(default_factory=ControlsConfig)
 
     @classmethod
     def load(cls, path: str | Path) -> "Config":
         data = json.loads(Path(path).read_text())
         det = DetectorConfig(**data.pop("detector", {}))
-        return cls(detector=det, **data)
+        ctl = ControlsConfig(**data.pop("controls", {}))
+        return cls(detector=det, controls=ctl, **data)
 
     def save(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(asdict(self), indent=2))
